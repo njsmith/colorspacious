@@ -209,7 +209,8 @@ class CIECAM02Space(object):
         hprime = np.select([h < h_i[0], True], [h + 360, h])
         # we use 0-based indexing, so our i is one less than the reference
         # formulas' i.
-        i = np.searchsorted(h_i, hprime, side="right") - 1
+        i = np.clip(np.searchsorted(h_i, hprime, side="right") - 1,
+                    0, len(h_i) - 2)
         tmp = (hprime - h_i[i]) / e_i[i]
         H = H_i[i] + ((100 * tmp)
                       / (tmp + (h_i[i + 1] - hprime) / e_i[i + 1]))
@@ -310,7 +311,8 @@ class CIECAM02Space(object):
                 C = (s / 100) ** 2 * (Q / self.F_L**0.25)
 
         if h is None:
-            i = np.searchsorted(H_i, H, side="right") - 1
+            i = np.clip(np.searchsorted(H_i, H, side="right") - 1,
+                        0, len(H_i) - 2)
             # BROKEN:
             num1 = (H - H_i[i]) * (e_i[i + 1] * h_i[i] - e_i[i] * h_i[i + 1])
             num2 = -100 * h_i[i] * e_i[i + 1]
@@ -519,6 +521,43 @@ def test_vectorized():
             assert np.allclose(CIECAM02[j], CIECAM02s[j][i])
 
     check_roundtrip(vc, XYZ100s)
+
+def test_xyY1_zero_chromaticity_no_index_error():
+    import warnings
+    from .conversion import cspace_convert
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        got = cspace_convert([0.0, 0.0, 0.5], "xyY1", "JCh")
+    assert got.shape == (3,)
+    assert np.all(np.isnan(got))
+
+def test_xyY1_batch_with_invalid_point():
+    import warnings
+    from .conversion import cspace_convert
+
+    valid = [0.3127, 0.3290, 0.5]
+    expected_valid = cspace_convert(valid, "xyY1", "JCh")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        got = cspace_convert([[0.0, 0.0, 0.5], valid], "xyY1", "JCh")
+    assert got.shape == (2, 3)
+    assert np.all(np.isnan(got[0]))
+    np.testing.assert_allclose(got[1], expected_valid)
+
+def test_nan_and_boundary_hue_quadrature():
+    vc = CIECAM02Space.sRGB
+
+    nan_cam = vc.XYZ100_to_CIECAM02([np.nan, 50.0, 50.0])
+    for attr in nan_cam:
+        assert np.isnan(attr)
+
+    nan_xyz = vc.CIECAM02_to_XYZ100(J=50.0, C=10.0, H=np.nan)
+    assert np.all(np.isnan(nan_xyz))
+
+    xyz_h0 = vc.CIECAM02_to_XYZ100(J=50.0, C=10.0, H=0.0)
+    xyz_h400 = vc.CIECAM02_to_XYZ100(J=50.0, C=10.0, H=400.0)
+    np.testing.assert_allclose(xyz_h400, xyz_h0)
 
 def test_on_negative_A():
     from nose.tools import assert_raises

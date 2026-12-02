@@ -330,17 +330,17 @@ class CIECAM02Space(object):
 
         #### Step 2
 
-        t = (C
-             / (np.sqrt(J / 100) * (1.64 - 0.29**self.n) ** 0.73)
-            ) ** (1 / 0.9)
+        # An awkward way of calculating 1/t such that 1/0 -> inf and 0/0 -> inf
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t = (C
+                 / (np.sqrt(J / 100) * (1.64 - 0.29**self.n) ** 0.73)
+                ) ** (1 / 0.9)
+            one_over_t = 1 / t
+        one_over_t = np.select([np.isnan(one_over_t) & (C == 0) & (J == 0),
+                                True],
+                               [np.inf, one_over_t])
         e_t = 0.25 * (np.cos(np.deg2rad(h) + 2) + 3.8)
         A = self.A_w * (J / 100) ** (1 / (self.c * self.z))
-
-        # an awkward way of calculating 1/t such that 1/0 -> inf
-        with np.errstate(divide="ignore"):
-            one_over_t = 1 / t
-        one_over_t = np.select([np.isnan(one_over_t), True],
-                               [np.inf, one_over_t])
 
         p_1 = (50000. / 13) * self.N_c * self.N_cb * e_t * one_over_t
         p_2 = A / self.N_bb + 0.305
@@ -549,3 +549,29 @@ def test_on_negative_A():
                       == [True, False])
     assert np.all(np.isnan(mixed_CIECAM02.h) == [False, False])
     assert np.all(np.isnan(mixed_CIECAM02.H) == [False, False])
+
+def test_zero_inputs_no_runtime_warning():
+    import warnings
+    from .conversion import cspace_convert
+
+    for src in ("JCh", "JMh", "CAM02-UCS"):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", RuntimeWarning)
+            got = cspace_convert((0, 0, 0), src, "sRGB1")
+        assert caught == []
+        np.testing.assert_allclose(got, [0.0, 0.0, 0.0])
+
+def test_zero_and_nonzero_batch_no_runtime_warning():
+    import warnings
+    from .conversion import cspace_convert
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", RuntimeWarning)
+        got = cspace_convert([(0, 0, 0), (50, 0, 0)], "JCh", "XYZ100")
+    assert caught == []
+    np.testing.assert_allclose(got[0], [0.0, 0.0, 0.0])
+    assert np.all(np.isfinite(got[1]))
+
+def test_nan_chroma_returns_nan():
+    got = CIECAM02Space.sRGB.CIECAM02_to_XYZ100(J=50.0, C=np.nan, h=0.0)
+    assert np.all(np.isnan(got))

@@ -33,8 +33,10 @@ def deltaE(color1, color2,
 
     """
 
-    uniform1 = cspace_convert(color1, input_space, uniform_space)
-    uniform2 = cspace_convert(color2, input_space, uniform_space)
+    uniform1 = np.asarray(cspace_convert(color1, input_space, uniform_space),
+                          dtype=float)
+    uniform2 = np.asarray(cspace_convert(color2, input_space, uniform_space),
+                          dtype=float)
     return np.sqrt(np.sum((uniform1 - uniform2) ** 2, axis=-1))
 
 
@@ -65,3 +67,17 @@ def test_deltaE():
     for a, b, silver in deltaE_sRGB255_CAM02UCS_silver:
         got = deltaE(a, b, input_space="sRGB255")
         np.testing.assert_allclose(got, silver)
+
+
+def test_deltaE_same_space():
+    got = deltaE([(1, 2, 3), (4, 5, 6)], [(7, 8, 9), (11, 12, 13)],
+                 input_space="CAM02-UCS", uniform_space="CAM02-UCS")
+    np.testing.assert_allclose(got, [np.sqrt(108.0), np.sqrt(147.0)])
+
+    got_single = deltaE([1, 2, 3], [4, 6, 3],
+                        input_space="sRGB1", uniform_space="sRGB1")
+    np.testing.assert_allclose(got_single, 5.0)
+
+    got_broadcast = deltaE([(1, 2, 3), (4, 5, 6)], (1, 2, 3),
+                           input_space="CAM02-UCS", uniform_space="CAM02-UCS")
+    np.testing.assert_allclose(got_broadcast, [0.0, np.sqrt(27.0)])
